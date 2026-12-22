@@ -18,12 +18,13 @@ impl Config {
     }
 
     pub fn new(config_path: Option<PathBuf>) -> Result<Self> {
-        let path = config_path.unwrap_or_else(|| {
-            let home = std::env::home_dir().expect("Failed to get home directory");
-            home.join(".config/envvar-manager/config.toml")
-        });
+        if let Some(path) = config_path {
+            return Self::from_path(&path);
+        }
 
-        let path = std::path::absolute(path)?;
+        let home = std::env::home_dir().expect("Failed to get home directory");
+        let path = home.join(".config/envvar-manager/config.toml");
+
         if !path.exists() {
             return Ok(Config::default());
         }
