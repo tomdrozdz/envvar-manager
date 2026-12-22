@@ -18,7 +18,7 @@ impl Config {
     }
 
     pub fn new(config_path: Option<PathBuf>) -> Result<Self> {
-        let path = config_path.unwrap_or({
+        let path = config_path.unwrap_or_else(|| {
             let home = dirs::home_dir().expect("Failed to get home directory");
             home.join(".config/envvar-manager/config.toml")
         });
