@@ -72,7 +72,9 @@ fn cli_input_modes() {
     for args in [
         "add TOKEN --secret",
         "add TOKEN x",
-        "update TOKEN --prompt",
+        "update TOKEN x",
+        "update TOKEN",
+        "update TOKEN --secret true",
         "update TOKEN --secret false",
         "update TOKEN x --secret true",
     ] {
@@ -81,7 +83,12 @@ fn cli_input_modes() {
             "{args}"
         );
     }
-    for args in ["add TOKEN", "update TOKEN", "update TOKEN x --prompt"] {
+
+    for args in [
+        "add TOKEN",
+        "update TOKEN --secret",
+        "update TOKEN x --secret invalid",
+    ] {
         assert!(
             Cli::try_parse_from(["em", "env"].into_iter().chain(args.split_whitespace())).is_err(),
             "{args}"

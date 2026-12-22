@@ -1,5 +1,5 @@
-use anyhow::{anyhow, Result};
-use rusqlite::{params, Error::SqliteFailure};
+use anyhow::{bail, Result};
+use rusqlite::{params, OptionalExtension};
 use rusqlite::{Connection, Row};
 
 use crate::database;
@@ -22,22 +22,9 @@ macro_rules! to_row {
     };
 }
 
-impl database::Repository<String, Template, Connection> for Repository {
+impl database::Repository<str, Template, Connection> for Repository {
     fn add(&self, connection: &Connection, template: Template) -> Result<()> {
-        connection
-            .execute(
-                "INSERT INTO names (name) VALUES (?1)",
-                params![template.name],
-            )
-            .map_err(|err| match err {
-                SqliteFailure(..) => {
-                    anyhow!(
-                        "Template or environment variable {} already exists",
-                        template.name
-                    )
-                }
-                _ => err.into(),
-            })?;
+        super::reserve_name(connection, &template.name)?;
 
         connection.execute(
             "INSERT INTO templates (name, pattern, updated_at) VALUES (?1, ?2, ?3)",
@@ -47,35 +34,24 @@ impl database::Repository<String, Template, Connection> for Repository {
         Ok(())
     }
 
-    fn get(&self, connection: &Connection, name: &String) -> Result<Template> {
+    fn get(&self, connection: &Connection, name: &str) -> Result<Option<Template>> {
         let mut stmt = connection
             .prepare("SELECT name, pattern, updated_at FROM templates WHERE name = ?1")?;
 
-        let mut rows = stmt.query(params![name])?;
-        let row = rows.next()?;
-        match row {
-            Some(row) => Ok(from_row(row)?),
-            None => Err(anyhow!("Template {name} not found")),
-        }
+        Ok(stmt.query_row([name], from_row).optional()?)
     }
 
     fn list(&self, connection: &Connection) -> Result<Vec<Template>> {
         let mut stmt = connection.prepare("SELECT name, pattern, updated_at FROM templates")?;
 
         let rows = stmt.query_map([], from_row)?;
-
-        let mut templates = Vec::new();
-        for template in rows {
-            templates.push(template?);
-        }
-
-        Ok(templates)
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn remove(&self, connection: &Connection, name: &String) -> Result<()> {
+    fn remove(&self, connection: &Connection, name: &str) -> Result<()> {
         let removed = connection.execute("DELETE FROM templates WHERE name = ?1", params![name])?;
         if removed == 0 {
-            return Err(anyhow!("Template {name} not found"));
+            bail!("Template {name} not found");
         }
 
         connection.execute("DELETE FROM names WHERE name = ?1", params![name])?;
@@ -89,7 +65,7 @@ impl database::Repository<String, Template, Connection> for Repository {
         )?;
 
         if updated == 0 {
-            return Err(anyhow!("Template {} not found", template.name));
+            bail!("Template {} not found", template.name);
         }
 
         Ok(())

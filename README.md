@@ -24,12 +24,3 @@ getenv
 echo "TOKEN=$TOKEN"
 echo "AUTH_TOKEN=$AUTH_TOKEN"
 ```
-
-## TODO
-
-* Tests.
-* Add a `em get` to get the full value of a single variable/template.
-* I think the validation code and the resolver code could be improved, but I don't know
-  how yet.
-    * Actually, how are validators handled usually?
-* "List" commands do not need a transaction, but on the other hand it doesn't matter.

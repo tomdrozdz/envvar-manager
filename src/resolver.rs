@@ -1,37 +1,29 @@
 use std::collections::HashMap;
 
-use crate::entities::{env_var::EnvVar, template::Template};
+use crate::entities::{
+    env_var::EnvVar,
+    template::{Part, Template},
+};
 use anyhow::{Context, Result};
 
 fn resolve_template(
     sources: &HashMap<&str, &str>,
-    name: String,
-    pattern: &str,
+    template: &Template,
 ) -> Result<(String, String)> {
-    let mut chars = pattern.chars();
     let mut result = String::new();
-
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            let mut pattern_var = String::new();
-            for c in chars.by_ref() {
-                if c == '}' {
-                    break;
-                }
-                pattern_var.push(c);
-            }
-
-            let value = sources.get(pattern_var.as_str()).with_context(|| {
-                format!("Could not resolve variable {pattern_var} from template {name}")
-            })?;
-
-            result.push_str(value);
-        } else {
-            result.push(c);
+    for part in template.parts()? {
+        match part {
+            Part::Literal(text) => result.push_str(text),
+            Part::Variable(key) => result.push_str(sources.get(key).with_context(|| {
+                format!(
+                    "Could not resolve variable {key} from template {}",
+                    template.name
+                )
+            })?),
         }
     }
 
-    Ok((name, result))
+    Ok((template.name.clone(), result))
 }
 
 pub fn resolve(env_vars: &[EnvVar], templates: &[Template]) -> Result<Vec<(String, String)>> {
@@ -40,12 +32,17 @@ pub fn resolve(env_vars: &[EnvVar], templates: &[Template]) -> Result<Vec<(Strin
         .map(|env_var| (env_var.name.as_str(), env_var.value.as_str()))
         .collect();
 
-    let resolved: Vec<_> = templates
+    templates
         .iter()
-        .map(|template| {
-            resolve_template(&sources, template.name.clone(), template.pattern.as_str())
-        })
-        .collect::<Result<_>>()?;
+        .map(|template| resolve_template(&sources, template))
+        .collect()
+}
 
-    Ok(resolved)
+#[test]
+fn resolves_repeated_references_once() -> Result<()> {
+    let template = Template::new("X".into(), "α{_A1}{_A1}!".into())?;
+    assert!(resolve(&[], std::slice::from_ref(&template)).is_err());
+    let var = EnvVar::new("_A1".into(), "{Z}".into(), true)?;
+    assert_eq!(resolve(&[var], &[template])?[0].1, "α{Z}{Z}!");
+    Ok(())
 }

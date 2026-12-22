@@ -1,10 +1,11 @@
-use anyhow::{anyhow, Result};
+use super::validate_name;
+use anyhow::Result;
 use chrono::{DateTime, Utc};
 use tabled::Tabled;
 
 use crate::output::format_date;
 
-#[derive(Debug, Tabled)]
+#[derive(Tabled)]
 pub struct EnvVar {
     pub name: String,
 
@@ -46,12 +47,4 @@ impl EnvVar {
             self.value.clone()
         }
     }
-}
-
-fn validate_name(name: &str) -> Result<()> {
-    if name.is_empty() {
-        return Err(anyhow!("Name cannot be empty"));
-    }
-
-    Ok(())
 }

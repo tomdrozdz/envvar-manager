@@ -1,34 +1,34 @@
-use anyhow::Result;
-use clap::{ArgGroup, Args};
+use anyhow::{Context, Result};
+use clap::Args;
 
 use crate::database::{Database, Repository};
+use crate::input::terminal;
 
-#[derive(Args, Debug)]
-#[clap(group(
-    ArgGroup::new("fields")
-        .required(true)
-        .multiple(true)
-        .args(&["value", "secret"]),
-))]
+#[derive(Args)]
 pub struct Command {
     name: String,
 
-    #[clap(group = "fields")]
+    /// Omit both value and --secret to read stdin. Secret input is hidden in terminals.
     value: Option<String>,
 
-    /// Change the secret status
-    #[clap(short, long, group = "fields")]
+    /// Change whether the value is masked in listings
+    #[clap(short, long)]
     secret: Option<bool>,
 }
 
 impl Command {
-    pub fn run<T, D: Database<T>>(&self, db: &D) -> Result<()> {
+    pub fn run<T, D: Database<T>>(self, db: &D) -> Result<()> {
         db.transaction(|transaction| {
             let repo = db.env_vars();
-            let mut env_var = repo.get(transaction, &self.name)?;
+            let mut env_var = repo
+                .get(transaction, &self.name)?
+                .with_context(|| format!("Environment variable {} not found", self.name))?;
 
-            if let Some(value) = &self.value {
-                env_var.update_value(value.clone());
+            if let Some(value) = self.value {
+                env_var.update_value(value);
+            } else if self.secret.is_none() {
+                let value = terminal::get_input("Value: ", env_var.secret)?;
+                env_var.update_value(value);
             }
 
             if let Some(secret) = self.secret {

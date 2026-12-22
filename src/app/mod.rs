@@ -8,7 +8,7 @@ mod env;
 mod export;
 mod template;
 
-#[derive(Subcommand, Debug)]
+#[derive(Subcommand)]
 pub enum Command {
     /// Manage environment variables
     #[clap(subcommand)]
@@ -23,8 +23,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn run(&self, config: &Config) -> Result<()> {
-        log::debug!("Running command {:?} with config {:?}", self, config);
+    pub fn run(self, config: &Config) -> Result<()> {
         let db = sqlite::Database::from_path(&config.database_path)?;
 
         match self {

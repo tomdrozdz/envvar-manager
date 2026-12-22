@@ -1,8 +1,7 @@
-use std::{cell::RefCell, path::PathBuf};
+use std::{cell::RefCell, path::Path, sync::LazyLock};
 
 use anyhow::Result;
 use include_dir::{include_dir, Dir};
-use lazy_static::lazy_static;
 use rusqlite::Connection;
 use rusqlite_migration::Migrations;
 
@@ -12,10 +11,9 @@ mod env_var;
 mod template;
 
 static MIGRATIONS_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/migrations");
-lazy_static! {
-    static ref MIGRATIONS: Migrations<'static> =
-        Migrations::from_directory(&MIGRATIONS_DIR).unwrap();
-}
+static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
+    Migrations::from_directory(&MIGRATIONS_DIR).expect("Invalid embedded migrations")
+});
 
 #[derive(Debug)]
 pub struct Database {
@@ -36,9 +34,8 @@ impl Database {
         })
     }
 
-    pub fn from_path(path: &PathBuf) -> Result<Self> {
-        if !path.exists() {
-            let directory = path.parent().unwrap();
+    pub fn from_path(path: &Path) -> Result<Self> {
+        if let Some(directory) = path.parent() {
             std::fs::create_dir_all(directory)?;
         }
 
@@ -76,10 +73,76 @@ impl database::Database<Connection> for Database {
     }
 }
 
+fn reserve_name(connection: &Connection, name: &str) -> Result<()> {
+    let inserted = connection.execute(
+        "INSERT INTO names (name) VALUES (?1) ON CONFLICT(name) DO NOTHING",
+        [name],
+    )?;
+
+    anyhow::ensure!(
+        inserted == 1,
+        "Environment variable or template {name} already exists"
+    );
+
+    Ok(())
+}
+
 #[cfg(test)]
 impl Database {
     pub fn in_memory() -> Result<Self> {
         let connection = Connection::open_in_memory()?;
         Self::from_connection(connection)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::{Database as _, Repository};
+    use crate::entities::{env_var::EnvVar, template::Template};
+
+    #[test]
+    fn names_are_shared_and_reusable() -> Result<()> {
+        let db = Database::in_memory()?;
+        db.transaction(|tx| {
+            let vars = db.env_vars();
+            assert!(vars.get(tx, "KEY")?.is_none());
+            vars.add(
+                tx,
+                EnvVar::new("KEY".into(), "hidden-payload".into(), true)?,
+            )?;
+            let var = vars.get(tx, "KEY")?.unwrap();
+            assert!(var.secret);
+            assert!(!tabled::Table::new([var])
+                .to_string()
+                .contains("hidden-payload"));
+            let template = || Template::new("KEY".into(), "{SOURCE}".into());
+            let err = db.templates().add(tx, template()?).unwrap_err();
+            assert!(err.to_string().contains("already exists"));
+            vars.remove(tx, "KEY")?;
+            db.templates().add(tx, template()?)
+        })
+    }
+
+    #[test]
+    fn failed_write_rolls_back_name() -> Result<()> {
+        let db = Database::in_memory()?;
+        let result: Result<()> = db.transaction(|tx| {
+            reserve_name(tx, "KEY")?;
+            anyhow::bail!("abort")
+        });
+        assert!(result.is_err());
+        db.transaction(|tx| reserve_name(tx, "KEY"))
+    }
+
+    #[test]
+    fn sql_errors_are_preserved() -> Result<()> {
+        let db = Database::in_memory()?;
+        db.transaction(|tx| {
+            tx.execute_batch("DROP TABLE env_vars; DROP TABLE names;")?;
+            assert!(db.env_vars().get(tx, "KEY").is_err());
+            assert!(reserve_name(tx, "KEY").unwrap_err().is::<rusqlite::Error>());
+            Ok(())
+        })
     }
 }

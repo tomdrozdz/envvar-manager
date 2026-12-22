@@ -8,7 +8,7 @@ mod list;
 mod remove;
 mod update;
 
-#[derive(Subcommand, Debug)]
+#[derive(Subcommand)]
 pub enum Command {
     /// Add a new variable template
     Add(add::Command),
@@ -24,7 +24,7 @@ pub enum Command {
 }
 
 impl Command {
-    pub fn run<T, D: Database<T>>(&self, db: &D) -> Result<()> {
+    pub fn run<T, D: Database<T>>(self, db: &D) -> Result<()> {
         match self {
             Command::Add(add) => add.run(db),
             Command::List(list) => list.run(db),

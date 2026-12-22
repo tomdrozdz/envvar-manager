@@ -1,5 +1,5 @@
-use anyhow::{anyhow, Result};
-use rusqlite::{params, Connection, Error::SqliteFailure, Row};
+use anyhow::{bail, Result};
+use rusqlite::{params, Connection, OptionalExtension, Row};
 
 use crate::{database, entities::env_var::EnvVar};
 
@@ -26,22 +26,9 @@ macro_rules! to_row {
     };
 }
 
-impl database::Repository<String, EnvVar, Connection> for Repository {
+impl database::Repository<str, EnvVar, Connection> for Repository {
     fn add(&self, connection: &Connection, env_var: EnvVar) -> Result<()> {
-        connection
-            .execute(
-                "INSERT INTO names (name) VALUES (?1)",
-                params![env_var.name],
-            )
-            .map_err(|err| match err {
-                SqliteFailure(..) => {
-                    anyhow!(
-                        "Environment variable or template {} already exists",
-                        env_var.name
-                    )
-                }
-                _ => err.into(),
-            })?;
+        super::reserve_name(connection, &env_var.name)?;
 
         connection.execute(
             "INSERT INTO env_vars (name, value, secret, updated_at) VALUES (?1, ?2, ?3, ?4)",
@@ -51,16 +38,11 @@ impl database::Repository<String, EnvVar, Connection> for Repository {
         Ok(())
     }
 
-    fn get(&self, connection: &Connection, name: &String) -> Result<EnvVar> {
+    fn get(&self, connection: &Connection, name: &str) -> Result<Option<EnvVar>> {
         let mut stmt = connection
             .prepare("SELECT name, value, secret, updated_at FROM env_vars WHERE name = ?1")?;
 
-        let mut rows = stmt.query(params![name])?;
-        let row = rows.next()?;
-        match row {
-            Some(row) => Ok(from_row(row)?),
-            None => Err(anyhow!("Environment variable {name} not found")),
-        }
+        Ok(stmt.query_row([name], from_row).optional()?)
     }
 
     fn list(&self, connection: &Connection) -> Result<Vec<EnvVar>> {
@@ -68,15 +50,13 @@ impl database::Repository<String, EnvVar, Connection> for Repository {
             connection.prepare("SELECT name, value, secret, updated_at FROM env_vars")?;
 
         let rows = stmt.query_map([], from_row)?;
-
-        let env_vars = rows.collect::<Result<_, _>>()?;
-        Ok(env_vars)
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn remove(&self, connection: &Connection, name: &String) -> Result<()> {
+    fn remove(&self, connection: &Connection, name: &str) -> Result<()> {
         let removed = connection.execute("DELETE FROM env_vars WHERE name = ?1", params![name])?;
         if removed == 0 {
-            return Err(anyhow!("Environment variable {name} not found"));
+            bail!("Environment variable {name} not found");
         }
 
         connection.execute("DELETE FROM names WHERE name = ?1", params![name])?;
@@ -90,7 +70,7 @@ impl database::Repository<String, EnvVar, Connection> for Repository {
         )?;
 
         if updated == 0 {
-            return Err(anyhow!("Environment variable {} not found", env_var.name));
+            bail!("Environment variable {} not found", env_var.name);
         }
 
         Ok(())

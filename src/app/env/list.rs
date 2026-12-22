@@ -8,11 +8,11 @@ use tabled::{
 use crate::database::{Database, Repository};
 use crate::output::get_terminal_size;
 
-#[derive(Args, Debug)]
+#[derive(Args)]
 pub struct Command {}
 
 impl Command {
-    pub fn run<T, D: Database<T>>(&self, db: &D) -> Result<()> {
+    pub fn run<T, D: Database<T>>(self, db: &D) -> Result<()> {
         let env_vars = db.transaction(|transaction| db.env_vars().list(transaction))?;
 
         let mut table = Table::new(env_vars);

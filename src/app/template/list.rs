@@ -7,11 +7,11 @@ use tabled::Table;
 use crate::database::{Database, Repository};
 use crate::output::get_terminal_size;
 
-#[derive(Args, Debug)]
+#[derive(Args)]
 pub struct Command {}
 
 impl Command {
-    pub fn run<T, D: Database<T>>(&self, db: &D) -> Result<()> {
+    pub fn run<T, D: Database<T>>(self, db: &D) -> Result<()> {
         let templates = db.transaction(|transaction| db.templates().list(transaction))?;
 
         let mut table = Table::new(templates);

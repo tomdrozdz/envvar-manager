@@ -5,7 +5,7 @@ use crate::database::{Database, Repository};
 use crate::entities::env_var::EnvVar;
 use crate::input::{gui, terminal};
 
-#[derive(Args, Debug)]
+#[derive(Args)]
 pub struct Command {
     /// Do not show a GUI input window, use the terminal instead
     #[clap(short, long)]
@@ -13,20 +13,22 @@ pub struct Command {
 }
 
 impl Command {
-    pub fn run<T, D: Database<T>>(&self, db: &D) -> Result<()> {
-        let method = if self.terminal {
-            terminal::get_input
+    pub fn run<T, D: Database<T>>(self, db: &D) -> Result<()> {
+        let prompt = "Enter your YubiKey: ";
+        let yubikey = if self.terminal {
+            terminal::get_input(prompt, true)?
         } else {
-            gui::get_input
+            gui::get_input(prompt)?
         };
 
-        let yubikey = method("Enter your Yubikey: ")?;
-        let name = "YUBIKEY".to_string();
+        anyhow::ensure!(!yubikey.is_empty(), "Empty YubiKey input");
 
+        let name = "YUBIKEY".to_string();
         db.transaction(|transaction| {
             let repo = db.env_vars();
 
-            if let Ok(mut env_var) = repo.get(transaction, &name) {
+            if let Some(mut env_var) = repo.get(transaction, &name)? {
+                env_var.update_secret(true);
                 env_var.update_value(yubikey);
                 repo.update(transaction, env_var)
             } else {
