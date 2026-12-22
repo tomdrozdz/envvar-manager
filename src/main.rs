@@ -37,7 +37,7 @@ enum Command {
     },
 }
 
-fn run(cli: Cli) -> Result<()> {
+fn run(cli: Cli) -> Result<i32> {
     match cli.command {
         Command::AppCommand(command) => {
             let config = Config::new(cli.config)?;
@@ -51,7 +51,7 @@ fn run(cli: Cli) -> Result<()> {
                 command.get_name().to_string(),
                 &mut std::io::stdout(),
             );
-            Ok(())
+            Ok(0)
         }
     }
 }
@@ -59,10 +59,12 @@ fn run(cli: Cli) -> Result<()> {
 fn main() {
     let cli = Cli::parse();
 
-    if let Err(e) = run(cli) {
+    let code = run(cli).unwrap_or_else(|e| {
         eprintln!("Error: {e:#}");
-        std::process::exit(1);
-    }
+        1
+    });
+
+    std::process::exit(code);
 }
 
 #[test]
