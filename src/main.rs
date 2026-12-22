@@ -61,7 +61,30 @@ fn main() {
     let cli = Cli::parse();
 
     if let Err(e) = run(cli) {
-        eprintln!("Error: {e}");
+        eprintln!("Error: {e:#}");
         std::process::exit(1);
+    }
+}
+
+#[test]
+fn cli_input_modes() {
+    Cli::command().debug_assert();
+    for args in [
+        "add TOKEN --secret",
+        "add TOKEN x",
+        "update TOKEN --prompt",
+        "update TOKEN --secret false",
+        "update TOKEN x --secret true",
+    ] {
+        assert!(
+            Cli::try_parse_from(["em", "env"].into_iter().chain(args.split_whitespace())).is_ok(),
+            "{args}"
+        );
+    }
+    for args in ["add TOKEN", "update TOKEN", "update TOKEN x --prompt"] {
+        assert!(
+            Cli::try_parse_from(["em", "env"].into_iter().chain(args.split_whitespace())).is_err(),
+            "{args}"
+        );
     }
 }
