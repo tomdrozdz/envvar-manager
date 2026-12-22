@@ -1,12 +1,15 @@
-use anyhow::Result;
-use std::io::{self, Write};
+use anyhow::{Context, Result};
+use std::io::{self, IsTerminal};
 
 pub fn get_input(prompt: &str) -> Result<String> {
-    print!("{prompt}");
-    io::stdout().flush()?;
+    let stdin = io::stdin();
+    if stdin.is_terminal() {
+        return rpassword::prompt_password(prompt).context("Failed to read hidden input");
+    }
 
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-
-    Ok(input.trim().to_string())
+    stdin
+        .lines()
+        .next()
+        .context("No input received")?
+        .context("Failed to read stdin")
 }
