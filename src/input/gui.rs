@@ -37,8 +37,9 @@ impl InputWindow {
         }
     }
 
-    fn view(&self) -> Element<Message> {
+    fn view(&self) -> Element<'_, Message> {
         let text_input = text_input(&self.label, &self.input)
+            .secure(true)
             .on_input(Message::InputChanged)
             .on_submit(Message::InputSubmitted)
             .id("input")
