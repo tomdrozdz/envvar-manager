@@ -1,7 +1,7 @@
 use std::{cell::RefCell, path::Path, sync::LazyLock};
 
 use anyhow::Result;
-use include_dir::{include_dir, Dir};
+use include_dir::{Dir, include_dir};
 use rusqlite::Connection;
 use rusqlite_migration::Migrations;
 
@@ -10,7 +10,7 @@ use crate::database;
 mod env_var;
 mod template;
 
-static MIGRATIONS_DIR: Dir = include_dir!("$CARGO_MANIFEST_DIR/migrations");
+static MIGRATIONS_DIR: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/migrations");
 static MIGRATIONS: LazyLock<Migrations<'static>> = LazyLock::new(|| {
     Migrations::from_directory(&MIGRATIONS_DIR).expect("Invalid embedded migrations")
 });
@@ -101,48 +101,125 @@ mod tests {
     use crate::database::{Database as _, Repository};
     use crate::entities::{env_var::EnvVar, template::Template};
 
-    #[test]
-    fn names_are_shared_and_reusable() -> Result<()> {
-        let db = Database::in_memory()?;
-        db.transaction(|tx| {
-            let vars = db.env_vars();
-            assert!(vars.get(tx, "KEY")?.is_none());
-            vars.add(
-                tx,
-                EnvVar::new("KEY".into(), "hidden-payload".into(), true)?,
-            )?;
-            let var = vars.get(tx, "KEY")?.unwrap();
-            assert!(var.secret);
-            assert!(!tabled::Table::new([var])
-                .to_string()
-                .contains("hidden-payload"));
-            let template = || Template::new("KEY".into(), "{SOURCE}".into());
-            let err = db.templates().add(tx, template()?).unwrap_err();
-            assert!(err.to_string().contains("already exists"));
-            vars.remove(tx, "KEY")?;
-            db.templates().add(tx, template()?)
-        })
+    fn token() -> Result<EnvVar> {
+        EnvVar::new("TOKEN".into(), "original".into(), true)
+    }
+
+    fn token_template() -> Result<Template> {
+        Template::new("TOKEN".into(), "{SOURCE}".into())
     }
 
     #[test]
-    fn failed_write_rolls_back_name() -> Result<()> {
+    fn missing_variable_returns_none() -> Result<()> {
         let db = Database::in_memory()?;
+
+        let missing = db.transaction(|tx| db.env_vars().get(tx, "TOKEN"))?;
+
+        assert!(missing.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn saving_a_variable_preserves_its_secret_flag() -> Result<()> {
+        let db = Database::in_memory()?;
+        db.transaction(|tx| db.env_vars().add(tx, token()?))?;
+
+        let saved = db.transaction(|tx| db.env_vars().get(tx, "TOKEN"))?;
+
+        assert!(saved.expect("TOKEN should exist").secret);
+        Ok(())
+    }
+
+    #[test]
+    fn template_cannot_take_an_existing_variable_name() -> Result<()> {
+        let db = Database::in_memory()?;
+        db.transaction(|tx| db.env_vars().add(tx, token()?))?;
+
+        let result = db.transaction(|tx| db.templates().add(tx, token_template()?));
+
+        let error = result.expect_err("TOKEN is already a variable");
+        assert!(error.to_string().contains("already exists"));
+        Ok(())
+    }
+
+    #[test]
+    fn removing_a_variable_frees_its_name_for_a_template() -> Result<()> {
+        let db = Database::in_memory()?;
+        db.transaction(|tx| db.env_vars().add(tx, token()?))?;
+
+        db.transaction(|tx| db.env_vars().remove(tx, "TOKEN"))?;
+
+        db.transaction(|tx| db.templates().add(tx, token_template()?))
+    }
+
+    #[test]
+    fn rollback_releases_a_reserved_name() -> Result<()> {
+        let db = Database::in_memory()?;
+
         let result: Result<()> = db.transaction(|tx| {
-            reserve_name(tx, "KEY")?;
-            anyhow::bail!("abort")
+            reserve_name(tx, "TOKEN")?;
+            anyhow::bail!("cancel write")
         });
-        assert!(result.is_err());
-        db.transaction(|tx| reserve_name(tx, "KEY"))
+
+        assert_eq!(result.unwrap_err().to_string(), "cancel write");
+        db.transaction(|tx| reserve_name(tx, "TOKEN"))
     }
 
     #[test]
-    fn sql_errors_are_preserved() -> Result<()> {
+    fn missing_table_is_a_lookup_error() -> Result<()> {
         let db = Database::in_memory()?;
-        db.transaction(|tx| {
-            tx.execute_batch("DROP TABLE env_vars; DROP TABLE names;")?;
-            assert!(db.env_vars().get(tx, "KEY").is_err());
-            assert!(reserve_name(tx, "KEY").unwrap_err().is::<rusqlite::Error>());
-            Ok(())
-        })
+        db.transaction(|tx| Ok(tx.execute_batch("DROP TABLE env_vars")?))?;
+
+        let result = db.transaction(|tx| db.env_vars().get(tx, "TOKEN"));
+
+        assert!(result.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn reserving_a_name_preserves_sqlite_errors() -> Result<()> {
+        let db = Database::in_memory()?;
+        db.transaction(|tx| Ok(tx.execute_batch("DROP TABLE names")?))?;
+
+        let result = db.transaction(|tx| reserve_name(tx, "TOKEN"));
+
+        let error = result.expect_err("names table is missing");
+        assert!(error.is::<rusqlite::Error>());
+        Ok(())
+    }
+
+    fn legacy_database() -> Result<Connection> {
+        let mut connection = Connection::open_in_memory()?;
+        MIGRATIONS.to_version(&mut connection, 1)?;
+
+        connection.execute_batch(
+            "INSERT INTO names (name) VALUES ('TOKEN');
+             INSERT INTO env_vars (name, value, updated_at)
+             VALUES ('TOKEN', 'original', CURRENT_TIMESTAMP);",
+        )?;
+
+        Ok(connection)
+    }
+
+    #[test]
+    fn upgrading_preserves_existing_values_and_defaults_to_non_secret() -> Result<()> {
+        let connection = legacy_database()?;
+
+        let db = Database::from_connection(connection)?;
+        let saved = db.transaction(|tx| db.env_vars().get(tx, "TOKEN"))?;
+
+        let token = saved.expect("TOKEN should survive the upgrade");
+        assert_eq!(token.value, "original");
+        assert!(!token.secret);
+        Ok(())
+    }
+
+    #[test]
+    fn migrations_can_run_twice() -> Result<()> {
+        let mut connection = legacy_database()?;
+        MIGRATIONS.to_latest(&mut connection)?;
+
+        MIGRATIONS.to_latest(&mut connection)?;
+        Ok(())
     }
 }

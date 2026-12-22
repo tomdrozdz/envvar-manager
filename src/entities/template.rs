@@ -1,5 +1,5 @@
 use super::validate_name;
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use tabled::Tabled;
 
@@ -44,7 +44,7 @@ pub struct Template {
     pub name: String,
     pub pattern: String,
 
-    #[tabled(display_with = "format_date")]
+    #[tabled(display("format_date"))]
     pub updated_at: DateTime<Utc>,
 }
 

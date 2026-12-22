@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, default, rename_all = "kebab-case")]
 pub struct Config {
     pub database_path: PathBuf,
@@ -19,19 +19,12 @@ impl Config {
 
     pub fn new(config_path: Option<PathBuf>) -> Result<Self> {
         let path = config_path.unwrap_or_else(|| {
-            let home = dirs::home_dir().expect("Failed to get home directory");
+            let home = std::env::home_dir().expect("Failed to get home directory");
             home.join(".config/envvar-manager/config.toml")
         });
 
         let path = std::path::absolute(path)?;
-        log::debug!("Using config path: {}", path.display());
-
         if !path.exists() {
-            log::warn!(
-                "Config file {} does not exist, using default config",
-                path.display()
-            );
-
             return Ok(Config::default());
         }
 
@@ -41,7 +34,7 @@ impl Config {
 
 impl Default for Config {
     fn default() -> Self {
-        let home = dirs::home_dir().expect("Failed to get home directory");
+        let home = std::env::home_dir().expect("Failed to get home directory");
         let database_path = home.join(".cache/envvar-manager/db.sqlite");
 
         Self { database_path }

@@ -1,6 +1,6 @@
 use anyhow::Result;
 use clap::{CommandFactory, Parser, Subcommand};
-use clap_complete::{generate, Shell};
+use clap_complete::{Shell, generate};
 use config::Config;
 use std::path::PathBuf;
 
@@ -57,7 +57,6 @@ fn run(cli: Cli) -> Result<()> {
 }
 
 fn main() {
-    env_logger::init();
     let cli = Cli::parse();
 
     if let Err(e) = run(cli) {

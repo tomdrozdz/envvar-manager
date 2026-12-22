@@ -1,5 +1,5 @@
 use chrono::{DateTime, Local, Utc};
-use terminal_size::{terminal_size, Height, Width};
+use terminal_size::{Height, Width, terminal_size};
 
 pub fn get_terminal_size() -> (usize, usize) {
     let (Width(width), Height(height)) = terminal_size().unwrap_or((Width(80), Height(24)));

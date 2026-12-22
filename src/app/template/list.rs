@@ -1,8 +1,8 @@
 use anyhow::Result;
 use clap::Args;
+use tabled::Table;
 use tabled::settings::peaker::PriorityMax;
 use tabled::settings::{Style, Width};
-use tabled::Table;
 
 use crate::database::{Database, Repository};
 use crate::output::get_terminal_size;
@@ -18,7 +18,7 @@ impl Command {
         let (width, _) = get_terminal_size();
 
         table.with(Style::modern());
-        table.with(Width::wrap(width).priority(PriorityMax));
+        table.with(Width::wrap(width).priority(PriorityMax::right()));
 
         println!("{table}");
         Ok(())

@@ -9,12 +9,12 @@ use crate::output::format_date;
 pub struct EnvVar {
     pub name: String,
 
-    #[tabled(display_with("Self::format_value", self))]
+    #[tabled(display("Self::format_value", self.secret))]
     pub value: String,
 
     pub secret: bool,
 
-    #[tabled(display_with = "format_date")]
+    #[tabled(display("format_date"))]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -40,11 +40,24 @@ impl EnvVar {
         self.updated_at = Utc::now();
     }
 
-    fn format_value(&self) -> String {
-        if self.secret {
-            "<SECRET>".to_string()
-        } else {
-            self.value.clone()
-        }
+    fn format_value(value: &str, secret: bool) -> &str {
+        if secret { "<SECRET>" } else { value }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tabled::Table;
+
+    #[test]
+    fn listing_masks_secret_values() -> Result<()> {
+        let token = EnvVar::new("TOKEN".into(), "hidden-payload".into(), true)?;
+
+        let listing = Table::new([token]).to_string();
+
+        assert!(listing.contains("<SECRET>"));
+        assert!(!listing.contains("hidden-payload"));
+        Ok(())
     }
 }

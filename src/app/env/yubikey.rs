@@ -3,24 +3,30 @@ use clap::Args;
 
 use crate::database::{Database, Repository};
 use crate::entities::env_var::EnvVar;
-use crate::input::{gui, terminal};
+use crate::input;
 
 #[derive(Args)]
 pub struct Command {
     /// Do not show a GUI input window, use the terminal instead
+    #[cfg(feature = "gui")]
     #[clap(short, long)]
     terminal: bool,
 }
 
 impl Command {
-    pub fn run<T, D: Database<T>>(self, db: &D) -> Result<()> {
+    fn read_yubikey(&self) -> Result<String> {
         let prompt = "Enter your YubiKey: ";
-        let yubikey = if self.terminal {
-            terminal::get_input(prompt, true)?
-        } else {
-            gui::get_input(prompt)?
-        };
 
+        #[cfg(feature = "gui")]
+        if !self.terminal {
+            return input::gui::get_input(prompt);
+        }
+
+        input::terminal::get_input(prompt, true)
+    }
+
+    pub fn run<T, D: Database<T>>(self, db: &D) -> Result<()> {
+        let yubikey = self.read_yubikey()?;
         anyhow::ensure!(!yubikey.is_empty(), "Empty YubiKey input");
 
         let name = "YUBIKEY".to_string();

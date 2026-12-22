@@ -1,6 +1,6 @@
-use anyhow::{bail, Result};
-use rusqlite::{params, OptionalExtension};
+use anyhow::{Result, bail};
 use rusqlite::{Connection, Row};
+use rusqlite::{OptionalExtension, params};
 
 use crate::database;
 use crate::entities::template::Template;

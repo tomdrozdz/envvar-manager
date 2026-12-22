@@ -1,5 +1,5 @@
-use anyhow::{bail, Result};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use anyhow::{Result, bail};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{database, entities::env_var::EnvVar};
 
