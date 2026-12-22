@@ -6,6 +6,7 @@ use crate::sqlite;
 
 mod env;
 mod export;
+mod get;
 mod template;
 
 #[derive(Subcommand)]
@@ -16,6 +17,9 @@ pub enum Command {
 
     /// Write export statements with all saved environment variables to stdout
     Export(export::Command),
+
+    /// Print one variable or resolved template, including secret values
+    Get(get::Command),
 
     /// Manage variable templates
     #[clap(subcommand)]
@@ -29,6 +33,7 @@ impl Command {
         match self {
             Command::Env(env) => env.run(&db),
             Command::Export(export) => export.run(&db),
+            Command::Get(get) => get.run(&db),
             Command::Template(template) => template.run(&db),
         }
     }
